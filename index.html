@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Box Office Predictions — Dashboard</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0f1724; --card:#0b1220; --muted:#94a3b8; --accent:#06b6d4; --good:#16a34a; --bad:#ef4444;
+    --glass: linear-gradient(135deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
+  }
+  *{box-sizing:border-box;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial;}
+  body{margin:0;background:linear-gradient(180deg,#041025 0%, #071426 100%);color:#e6eef8;min-height:100vh;padding:28px;}
+  .wrap{max-width:1200px;margin:0 auto;}
+  header{display:flex;align-items:center;gap:18px;margin-bottom:18px;}
+  .logo{background:var(--card);padding:12px 14px;border-radius:12px;box-shadow:0 6px 20px rgba(2,6,23,0.6);}
+  h1{font-size:20px;margin:0}
+  .controls{margin-left:auto;display:flex;gap:10px;align-items:center;}
+  input.search{padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,0.04);background:transparent;color:inherit;min-width:220px;}
+  select, button{padding:10px 12px;border-radius:10px;border:0;background:var(--card);color:inherit;cursor:pointer}
+  .panel{background:var(--card);padding:14px;border-radius:12px;margin-bottom:16px;box-shadow:0 6px 20px rgba(2,6,23,0.6)}
+  .filters{display:flex;gap:10px;flex-wrap:wrap;}
+  .table-wrap{overflow:auto;border-radius:10px}
+  table{width:100%;border-collapse:collapse;min-width:900px}
+  th,td{padding:10px 12px;text-align:left;border-bottom:1px solid rgba(255,255,255,0.03);font-size:13px}
+  th{font-weight:600;color:var(--muted);position:sticky;top:0;background:rgba(15,20,36,0.6);backdrop-filter:blur(4px)}
+  tr:hover td{background:linear-gradient(90deg, rgba(255,255,255,0.01), rgba(255,255,255,0.00))}
+  .badge{padding:6px 8px;border-radius:999px;font-weight:600;font-size:12px;background:var(--glass);display:inline-block}
+  .accuracy{font-weight:700}
+  .acc-good{color:var(--good)}
+  .acc-bad{color:var(--bad)}
+  .num{white-space:nowrap}
+  .muted{color:var(--muted);font-size:13px}
+  .row-actions{display:flex;gap:6px}
+  .detail{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,0.03)}
+  .kpi{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(0,0,0,0.02));padding:10px;border-radius:10px}
+  .small{font-size:12px;color:var(--muted)}
+  footer{margin-top:18px;text-align:center;color:var(--muted);font-size:13px}
+  @media(max-width:880px){
+    .detail{grid-template-columns:1fr}
+    table{min-width:700px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo">
+      <strong>Box Office Predictions</strong>
+      <div class="small muted">Your predictions — searchable & exportable</div>
+    </div>
+    <div class="controls">
+      <input id="q" class="search" placeholder="Search movie, notes, year, etc." />
+      <select id="yearFilter">
+        <option value="all">All years</option>
+      </select>
+      <select id="theaterFilter">
+        <option value="all">All</option>
+        <option value="in">Still in Theaters</option>
+        <option value="not">Not in Theaters</option>
+      </select>
+      <select id="sortBy">
+        <option value="release_desc">Release ▼</option>
+        <option value="release_asc">Release ▲</option>
+        <option value="accuracy_desc">Accuracy ▼</option>
+        <option value="accuracy_asc">Accuracy ▲</option>
+        <option value="pred_desc">Prediction ▼</option>
+        <option value="pred_asc">Prediction ▲</option>
+      </select>
+      <button id="download">Download JSON</button>
+    </div>
+  </header>
+
+  <div class="panel">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+      <div>
+        <div style="font-weight:700">Summary</div>
+        <div class="muted small">Total movies: <span id="totalCount">0</span> • Average accuracy: <span id="avgAccuracy">0%</span></div>
+      </div>
+      <div style="display:flex;gap:10px">
+        <div class="kpi">
+          <div class="small muted">Best Accuracy</div>
+          <div id="bestAcc" style="font-weight:700">—</div>
+        </div>
+        <div class="kpi">
+          <div class="small muted">Worst Accuracy</div>
+          <div id="worstAcc" style="font-weight:700">—</div>
+        </div>
+      </div>
+    </div>
+    <div style="margin-top:12px" class="filters">
+      <input id="minAcc" placeholder="Min accuracy %" style="padding:8px;border-radius:8px;background:transparent;border:1px solid rgba(255,255,255,0.04);min-width:110px"/>
+      <input id="maxAcc" placeholder="Max accuracy %" style="padding:8px;border-radius:8px;background:transparent;border:1px solid rgba(255,255,255,0.04);min-width:110px"/>
+      <button id="applyFilters">Apply</button>
+      <button id="resetFilters">Reset</button>
+    </div>
+  </div>
+
+  <div class="table-wrap panel" id="tablePanel">
+    <table id="predTable" aria-describedby="predictions">
+      <thead>
+        <tr>
+          <th>Movie</th>
+          <th>Release</th>
+          <th>Final Prediction</th>
+          <th>Opening Weekend</th>
+          <th>Final Gross</th>
+          <th>Pred - Actual</th>
+          <th>Accuracy</th>
+          <th>Notes / Last Updated</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </div>
+
+  <footer>Made with your JSON • Edit the JSON in the script to update data</footer>
+</div>
+
+<script>
+/*
+  RAW JSON DATA
+  If you want to edit predictions, change values here.
+  Dates are ISO (yyyy-mm-dd) where possible.
+*/
+const data = [
+  {"movie":"Bad Boys: Ride or Die","release":"2024-06-05","final_prediction":410000000,"prediction_date":"2024-06-01","opening_weekend":56527324,"final_gross":400526237,"predicted_minus_actual":9473763,"accuracy_percent":97.69,"notes":"","last_updated":"2025-01-19"},
+  {"movie":"Inside Out 2","release":"2024-06-14","final_prediction":680000000,"prediction_date":"2024-06-01","opening_weekend":154201673,"final_gross":1698863816,"predicted_minus_actual":-1018863816,"accuracy_percent":249.83,"notes":"","last_updated":"2025-01-19"},
+  {"movie":"Despicable Me 4","release":"2024-07-03","final_prediction":1080000000,"prediction_date":"2024-06-01","opening_weekend":75009210,"final_gross":969263264,"predicted_minus_actual":110736736,"accuracy_percent":89.75,"notes":"","last_updated":"2025-01-19"},
+  {"movie":"Twisters","release":"2024-07-17","final_prediction":375000000,"prediction_date":"2024-07-15","opening_weekend":81251415,"final_gross":372262265,"predicted_minus_actual":2737735,"accuracy_percent":99.27,"notes":"","last_updated":"2025-01-19"},
+  {"movie":"Deadpool & Wolverine","release":"2024-07-26","final_prediction":790000000,"prediction_date":"2024-06-01","opening_weekend":211435291,"final_gross":1338071348,"predicted_minus_actual":-548071348,"accuracy_percent":169.38,"notes":"","last_updated":"2025-01-19"},
+  {"movie":"Alien: Romulus","release":"2024-08-16","final_prediction":210000000,"prediction_date":"2024-07-15","opening_weekend":42003361,"final_gross":350865342,"predicted_minus_actual":-140865342,"accuracy_percent":167.08,"notes":"","last_updated":"2025-01-19"},
+  {"movie":"Joker: Folie à Deux","release":"2024-10-04","final_prediction":805000000,"prediction_date":"2024-06-01","opening_weekend":37678467,"final_gross":207500287,"predicted_minus_actual":597499713,"accuracy_percent":25.78,"notes":"","last_updated":"2025-01-19"},
+  {"movie":"Smile 2","release":"2024-10-18","final_prediction":290000000,"prediction_date":"2024-08-23","opening_weekend":23021692,"final_gross":137978790,"predicted_minus_actual":152021210,"accuracy_percent":47.58,"notes":"","last_updated":"2025-01-19"},
+  {"movie":"Venom: The Last Dance","release":"2024-10-24","final_prediction":615000000,"prediction_date":"2024-06-01","opening_weekend":51012404,"final_gross":474765850,"predicted_minus_actual":140234150,"accuracy_percent":77.2,"notes":"","last_updated":"2025-01-19"},
+  {"movie":"Gladiator II","release":"2024-11-22","final_prediction":775000000,"prediction_date":"2024-08-23","opening_weekend":55034715,"final_gross":460942092,"predicted_minus_actual":314057908,"accuracy_percent":59.48,"notes":"","last_updated":"2025-03-28"},
+  {"movie":"Wicked","release":"2024-11-22","final_prediction":510000000,"prediction_date":"2024-11-06","opening_weekend":112508890,"final_gross":743740962,"predicted_minus_actual":-233740962,"accuracy_percent":145.83,"notes":"","last_updated":"2025-03-28"},
+  {"movie":"Moana 2","release":"2024-11-27","final_prediction":745000000,"prediction_date":"2024-06-01","opening_weekend":139787385,"final_gross":1059233895,"predicted_minus_actual":-314233895,"accuracy_percent":142.18,"notes":"","last_updated":"2025-03-28"},
+  {"movie":"The Lord of the Rings: The War of the Rohirrim","release":"2024-12-13","final_prediction":735000000,"prediction_date":"2024-08-23","opening_weekend":4552109,"final_gross":20455686,"predicted_minus_actual":714544314,"accuracy_percent":2.78,"notes":"FLOP!","last_updated":"2025-02-07"},
+  {"movie":"Beetlejuice Beetlejuice","release":"2024-09-06","final_prediction":380000000,"prediction_date":"2024-07-15","opening_weekend":111003345,"final_gross":451900435,"predicted_minus_actual":-71900435,"accuracy_percent":118.92,"notes":"","last_updated":"2025-02-07"},
+  {"movie":"Transformers One","release":"2024-09-20","final_prediction":300000000,"prediction_date":"2024-08-23","opening_weekend":24613970,"final_gross":128317666,"predicted_minus_actual":171682334,"accuracy_percent":42.77,"notes":"","last_updated":"2025-02-07"},
+  {"movie":"The Wild Robot","release":"2024-09-27","final_prediction":405000000,"prediction_date":"2024-08-23","opening_weekend":35790150,"final_gross":327576671,"predicted_minus_actual":77423329,"accuracy_percent":80.88,"notes":"","last_updated":"2025-02-07"},
+  {"movie":"Mufasa: The Lion King","release":"2024-12-20","final_prediction":875000000,"prediction_date":"2024-07-15","opening_weekend":35409365,"final_gross":722388414,"predicted_minus_actual":152611586,"accuracy_percent":82.56,"notes":"","last_updated":"2025-05-18"},
+  {"movie":"Sonic the Hedgehog 3","release":"2024-12-20","final_prediction":640000000,"prediction_date":"2024-11-25","opening_weekend":60102146,"final_gross":489757753,"predicted_minus_actual":150242247,"accuracy_percent":76.52,"notes":"","last_updated":"2025-05-18"},
+  {"movie":"Dog Man","release":"2025-01-31","final_prediction":250000000,"prediction_date":"2025-01-19","opening_weekend":36001940,"final_gross":145572238,"predicted_minus_actual":104427762,"accuracy_percent":58.23,"notes":"","last_updated":"2025-08-11"},
+  {"movie":"Captain America: Brave New World","release":"2025-02-14","final_prediction":1235000000,"prediction_date":"2025-01-19","opening_weekend":88842603,"final_gross":413640021,"predicted_minus_actual":821359979,"accuracy_percent":33.49,"notes":"","last_updated":"2025-08-11"},
+  {"movie":"Snow White","release":"2025-03-21","final_prediction":505000000,"prediction_date":"2025-01-19","opening_weekend":42206415,"final_gross":205679463,"predicted_minus_actual":299320537,"accuracy_percent":40.73,"notes":"","last_updated":"2025-08-11"},
+  {"movie":"A Minecraft Movie","release":"2025-04-04","final_prediction":800000000,"prediction_date":"2024-06-04","opening_weekend":162753003,"final_gross":954572272,"predicted_minus_actual":-154572272,"accuracy_percent":119.32,"notes":"","last_updated":"2025-08-11"},
+  {"movie":"Thunderbolts*","release":"2025-05-02","final_prediction":655000000,"prediction_date":"2025-01-19","opening_weekend":74300608,"final_gross":382436365,"predicted_minus_actual":272563635,"accuracy_percent":58.39,"notes":"","last_updated":"2025-08-11"},
+  {"movie":"Lilo & Stitch","release":"2025-05-23","final_prediction":710000000,"prediction_date":"2025-01-19","opening_weekend":146016175,"final_gross":1034779836,"predicted_minus_actual":-324779836,"accuracy_percent":145.74,"notes":"Still in Theaters","last_updated":"2025-08-11"},
+  {"movie":"Mission: Impossible – The Final Reckoning","release":"2025-05-23","final_prediction":630000000,"prediction_date":"2025-02-22","opening_weekend":64036428,"final_gross":597711830,"predicted_minus_actual":32288170,"accuracy_percent":94.87,"notes":"Still in Theaters","last_updated":"2025-08-11"},
+  {"movie":"Jurassic World Rebirth","release":"2025-07-02","final_prediction":895000000,"prediction_date":"2025-01-19","opening_weekend":92016065,"final_gross":856959354,"predicted_minus_actual":38040646,"accuracy_percent":95.75,"notes":"Still in Theaters","last_updated":"2025-08-11"},
+  {"movie":"Superman","release":"2025-07-11","final_prediction":685000000,"prediction_date":"2025-01-19","opening_weekend":125021735,"final_gross":612602360,"predicted_minus_actual":72397640,"accuracy_percent":89.43,"notes":"Still in Theaters","last_updated":"2025-08-11"},
+  {"movie":"Tron: Ares","release":"2025-10-10","final_prediction":240000000,"prediction_date":"2025-08-11","opening_weekend":null,"final_gross":null,"predicted_minus_actual":240000000,"accuracy_percent":0.00,"notes":"","last_updated":"2025-08-11"},
+  {"movie":"Predator: Badlands","release":"2025-11-07","final_prediction":220000000,"prediction_date":"2025-08-11","opening_weekend":null,"final_gross":null,"predicted_minus_actual":220000000,"accuracy_percent":0.00,"notes":"","last_updated":"2025-08-11"},
+  {"movie":"Zootopia 2","release":"2025-11-26","final_prediction":1140000000,"prediction_date":"2025-08-11","opening_weekend":null,"final_gross":null,"predicted_minus_actual":1140000000,"accuracy_percent":0.00,"notes":"","last_updated":"2025-08-11"},
+  {"movie":"Five Nights at Freddy's 2","release":"2025-12-05","final_prediction":335000000,"prediction_date":"2025-08-11","opening_weekend":null,"final_gross":null,"predicted_minus_actual":335000000,"accuracy_percent":0.00,"notes":"","last_updated":"2025-08-11"},
+  {"movie":"Avatar: Fire and Ash","release":"2025-12-19","final_prediction":2550000000,"prediction_date":"2025-08-11","opening_weekend":null,"final_gross":null,"predicted_minus_actual":2550000000,"accuracy_percent":0.00,"notes":"","last_updated":"2025-08-11"},
+  {"movie":"The SpongeBob Movie: Search for Squarepants","release":"2025-12-19","final_prediction":260000000,"prediction_date":"2025-08-11","opening_weekend":null,"final_gross":null,"predicted_minus_actual":260000000,"accuracy_percent":0.00,"notes":"","last_updated":"2025-08-11"},
+  {"movie":"Frozen III","release":"2026-11-25","final_prediction":1625000000,"prediction_date":"2025-08-11","opening_weekend":null,"final_gross":null,"predicted_minus_actual":1625000000,"accuracy_percent":0.00,"notes":"","last_updated":"2025-08-11"}
+];
+
+/* --- Utilities --- */
+const fmt = n => (n==null ? "—" : (typeof n === 'number' ? n.toLocaleString('en-US',{style:'currency',currency:'USD',maximumFractionDigits:0}) : n));
+const fmtNum = n => (n==null ? "—" : n.toLocaleString());
+const fmtDate = d => (d ? new Date(d).toLocaleDateString() : "—");
+
+/* --- Populate year filter --- */
+const years = new Set(data.map(d=>d.release ? new Date(d.release).getFullYear() : null));
+const yearSelect = document.getElementById('yearFilter');
+Array.from(years).filter(Boolean).sort((a,b)=>b-a).forEach(y=>{
+  const op = document.createElement('option'); op.value = y; op.textContent = y; yearSelect.appendChild(op);
+});
+
+/* --- Rendering --- */
+const tbody = document.getElementById('tbody');
+const totalCount = document.getElementById('totalCount');
+const avgAccuracy = document.getElementById('avgAccuracy');
+const bestAcc = document.getElementById('bestAcc');
+const worstAcc = document.getElementById('worstAcc');
+
+function computeSummary(list){
+  totalCount.textContent = list.length;
+  const accVals = list.map(r=>Number(r.accuracy_percent)).filter(n=>!isNaN(n));
+  const avg = accVals.length ? (accVals.reduce((a,b)=>a+b,0)/accVals.length) : 0;
+  avgAccuracy.textContent = avg ? avg.toFixed(2) + '%' : '—';
+  if(accVals.length){
+    const best = Math.max(...accVals), worst = Math.min(...accVals);
+    bestAcc.textContent = best.toFixed(2)+'%';
+    worstAcc.textContent = worst.toFixed(2)+'%';
+  } else {
+    bestAcc.textContent = worstAcc.textContent = '—';
+  }
+}
+
+function makeRow(d, idx){
+  const tr = document.createElement('tr');
+  tr.innerHTML = `
+    <td>
+      <div style="font-weight:700">${escapeHtml(d.movie)}</div>
+      <div class="small muted">${escapeHtml(d.prediction_date ? fmtDate(d.prediction_date) : '')} • Predicted: ${fmt(d.final_prediction)}</div>
+    </td>
+    <td>${d.release ? fmtDate(d.release) : '—'}</td>
+    <td class="num">${fmt(d.final_prediction)}</td>
+    <td class="num">${fmt(d.opening_weekend)}</td>
+    <td class="num">${fmt(d.final_gross)}</td>
+    <td class="num">${d.predicted_minus_actual==null ? '—' : (d.predicted_minus_actual>0? fmt(d.predicted_minus_actual): fmt(d.predicted_minus_actual))}</td>
+    <td><span class="accuracy ${d.accuracy_percent>=100 ? 'acc-bad' : d.accuracy_percent>=80 ? 'acc-good' : ''}">${d.accuracy_percent!=null ? d.accuracy_percent.toFixed(2)+'%' : '—'}</span></td>
+    <td><div class="small">${escapeHtml(d.notes || '')}</div><div class="muted small">Updated: ${fmtDate(d.last_updated)}</div></td>
+    <td class="row-actions"><button data-idx="${idx}" class="open">Details</button></td>
+  `;
+  return tr;
+}
+
+function escapeHtml(s){ if(!s) return ''; return s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'); }
+
+/* --- Filters and sorting --- */
+function getFilters(){
+  const q = document.getElementById('q').value.trim().toLowerCase();
+  const year = document.getElementById('yearFilter').value;
+  const theater = document.getElementById('theaterFilter').value;
+  const minAcc = Number(document.getElementById('minAcc').value);
+  const maxAcc = Number(document.getElementById('maxAcc').value);
+  const sortBy = document.getElementById('sortBy').value;
+  return {q,year,theater,minAcc,maxAcc,sortBy};
+}
+
+function applyAll(){
+  const f = getFilters();
+  let filtered = data.filter(d=>{
+    // search text
+    const hay = `${d.movie} ${d.notes} ${d.last_updated} ${d.release}`.toLowerCase();
+    if(f.q && !hay.includes(f.q)) return false;
+    // year filter
+    if(f.year !== 'all'){
+      const y = d.release ? new Date(d.release).getFullYear().toString() : '';
+      if(y !== f.year) return false;
+    }
+    // theater filter
+    if(f.theater === 'in' && !(d.notes || '').toLowerCase().includes('still in theater')) {
+      // allow variations
+      if(!(d.notes || '').toLowerCase().includes('still in theaters') && !(d.notes || '').toLowerCase().includes('still in theater')) return false;
+    }
+    if(f.theater === 'not' && ((d.notes || '').toLowerCase().includes('still in theaters') || (d.notes || '').toLowerCase().includes('still in theater'))) return false;
+    // accuracy bounds
+    if(!isNaN(f.minAcc) && f.minAcc !== 0 && (d.accuracy_percent == null || d.accuracy_percent < f.minAcc)) return false;
+    if(!isNaN(f.maxAcc) && f.maxAcc !== 0 && (d.accuracy_percent == null || d.accuracy_percent > f.maxAcc)) return false;
+    return true;
+  });
+
+  // sort
+  const s = f.sortBy;
+  if(s === 'release_desc') filtered.sort((a,b)=> (b.release||'').localeCompare(a.release||''));
+  else if(s === 'release_asc') filtered.sort((a,b)=> (a.release||'').localeCompare(b.release||''));
+  else if(s === 'accuracy_desc') filtered.sort((a,b)=> (b.accuracy_percent||0)-(a.accuracy_percent||0));
+  else if(s === 'accuracy_asc') filtered.sort((a,b)=> (a.accuracy_percent||0)-(b.accuracy_percent||0));
+  else if(s === 'pred_desc') filtered.sort((a,b)=> (b.final_prediction||0)-(a.final_prediction||0));
+  else if(s === 'pred_asc') filtered.sort((a,b)=> (a.final_prediction||0)-(b.final_prediction||0));
+
+  renderTable(filtered);
+  computeSummary(filtered);
+}
+
+function renderTable(list){
+  tbody.innerHTML='';
+  list.forEach((d,i)=>{
+    const tr = makeRow(d, i);
+    tbody.appendChild(tr);
+  });
+  // add detail listeners
+  document.querySelectorAll('.open').forEach(b=>{
+    b.onclick = (ev)=>{
+      const idx = Number(b.dataset.idx);
+      openDetail(list[idx], b.closest('tr'));
+    };
+  });
+}
+
+/* --- Detail view --- */
+function openDetail(row, tr){
+  // remove any existing detail rows
+  const next = tr.nextElementSibling;
+  if(next && next.classList && next.classList.contains('detail-row')) { next.remove(); return; }
+  // insert new row
+  const dr = document.createElement('tr');
+  dr.classList.add('detail-row');
+  dr.innerHTML = `<td colspan="9">
+    <div class="detail">
+      <div>
+        <div style="font-weight:800;font-size:16px">${escapeHtml(row.movie)}</div>
+        <div class="muted small">Release: ${fmtDate(row.release)} • Prediction Date: ${fmtDate(row.prediction_date)}</div>
+        <p style="margin-top:10px">${escapeHtml(row.notes || '')}</p>
+      </div>
+      <div>
+        <div class="kpi"><div class="small muted">Final Prediction</div><div style="font-weight:800">${fmt(row.final_prediction)}</div></div>
+        <div style="height:10px"></div>
+        <div class="kpi"><div class="small muted">Opening Weekend</div><div style="font-weight:800">${fmt(row.opening_weekend)}</div></div>
+        <div style="height:10px"></div>
+        <div class="kpi"><div class="small muted">Final Gross</div><div style="font-weight:800">${fmt(row.final_gross)}</div></div>
+        <div style="height:10px"></div>
+        <div class="kpi"><div class="small muted">Prediction - Actual</div><div style="font-weight:800">${row.predicted_minus_actual==null?'—':fmt(row.predicted_minus_actual)}</div></div>
+        <div style="height:10px"></div>
+        <div class="kpi"><div class="small muted">Accuracy</div><div style="font-weight:800">${row.accuracy_percent!=null?row.accuracy_percent.toFixed(2)+'%':'—'}</div></div>
+      </div>
+    </div>
+  </td>`;
+  tr.parentNode.insertBefore(dr, tr.nextSibling);
+}
+
+/* --- Download JSON --- */
+document.getElementById('download').onclick = ()=>{
+  const blob = new Blob([JSON.stringify(data, null, 2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'box_office_predictions.json'; document.body.appendChild(a); a.click();
+  a.remove(); URL.revokeObjectURL(url);
+};
+
+/* --- Controls --- */
+document.getElementById('applyFilters').onclick = applyAll;
+document.getElementById('resetFilters').onclick = ()=>{
+  document.getElementById('q').value=''; document.getElementById('yearFilter').value='all';
+  document.getElementById('theaterFilter').value='all'; document.getElementById('minAcc').value=''; document.getElementById('maxAcc').value=''; document.getElementById('sortBy').value='release_desc';
+  applyAll();
+};
+['q','yearFilter','theaterFilter','sortBy'].forEach(id => document.getElementById(id).addEventListener('change', applyAll));
+document.getElementById('q').addEventListener('input', ()=>{ /* live search */ applyAll(); });
+
+/* init */
+applyAll();
+computeSummary(data);
+
+</script>
+</body>
+</html>
